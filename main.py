@@ -82,16 +82,21 @@ def messageHandler(messages, response):
         print("messageHandler: Finish reason is tool_calls, returning True")
         tool_call(messages, response)
     else:
-        response= requests.post(
+        messages.append({
+            "role": "assistant",
+            "content": response.json()['choices'][0]['message']['content']
+        })
+        response = requests.post(
             url,
             json=response_json
         )
-
+        response = response.json()['choices'][0]['message']['content']
         messages.append({
             "role": "assistant", 
-            "content": response.json()['choices'][0]['message']['content']
-        })
+            "content": response
+        })  
         result(response, messages)
+        start()
     
 
 def tool_call(messages, response):
