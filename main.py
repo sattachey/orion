@@ -1,11 +1,14 @@
+from email.mime import message
 import json
 import http
+from unittest.mock import call
+from urllib import response
 import requests
 from pathlib import Path
 
 from tools import list_devices
 
-url = "https://hades.tail20e067.ts.net:8447/v1/chat/completions"
+url = "http://127.0.0.1:9931/v1/chat/completions"
 system_prompt = Path("AGENTS.md").read_text(encoding="utf-8")
 
 tool_list = [
@@ -15,24 +18,27 @@ tool_list = [
 
 messages=[{
     "role": "system",
-    "content": system_prompt
+    "content": "You are a model that can do function calling with the following functions: load_skills, list_devices"
 }]
 
-response_json = {
-    "model": "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
-    "messages": messages,
-    "tools": [
-        {
-            "type": "function",
-            "function": {
-                "name": "load_skills",
-                "description": "List all available skills and their descriptions.",
-                "parameters": {
-                    "type": "object"
-                        }
-            }
+tools = [
+    {
+        "type": "function",
+        "function": {
+            "name": "load_skills",
+            "description": "List all available skills and their descriptions.",
+            "parameters": {
+                "type": "object"
+                    }
         }
-    ]
+    }
+]
+
+response_json = {
+    "model": "unsloth/functiongemma-270m-it-GGUF:BF16",
+    "messages": messages,
+    "tools": tools,
+    "max_tokens": 512,
 }
 
 def start():
@@ -47,69 +53,103 @@ def start():
         json=response_json
     )
 
-    messageHandler(messages, response)
+    asstMessageHandler(messages)
 
+def asstMessageHandler(messages):
 
-#response = response()
-def result(response, messages):
+    '''
+    The messageHandler should be responsible for rerouting every message to the correct function. 
+    It should check if the finish reason is tool_calls, and if so, it should call the tool_call function. 
+    If not, it should append the response to the messages list and call the result function.
 
-    response = response.json()['choices'][0]['message']['content']
+    Primarily we take any assistant message and check for a tool call.
+    
+    '''
 
-    messages.append(
-        {
-        "role": "assistant", 
-        "content": response
-    }
-    )
+    # First I want to break down the response into a message object
 
-    # Just for logging the response to a file
+    message = response_gen(messages)
 
-    with open("log.md", "a") as f:
-        f.write(str(response.json()['choices'][0]))
-    print(response.json()['choices'][0]['message']['content'],"\n")
-    print(response.json()['timings']['prompt_per_second'],"\n")
-    print(response.json()['timings']['prompt_per_token_ms'],"\n")
-    #print(response.json()['choices'][0]['message']['tool_calls'])
+    reply = message['content']
+    tool_calls = message.get('tool_calls')
 
-    messageHandler(messages)
+    messages.append(message)
 
-def messageHandler(messages, response):
+    if tool_calls:
 
-    print(response.json()['choices'][0]['message']['content'],"\n")
+        print("asstMessageHandler: Tool call detected, calling tool_call function")
 
+        tool_output = tool_call(tool_calls[0])
+        tool_call_id = message.get('tool_call_id')
 
-    if checkFinish(response) == True:
-        print("messageHandler: Finish reason is tool_calls, returning True")
-        tool_call(messages, response)
-    else:
         messages.append({
-            "role": "assistant",
-            "content": response.json()['choices'][0]['message']['content']
+            "role": "tool",
+            "tool_call_id": tool_call_id,
+            "content": tool_output
         })
+
+        reply = response_gen(messages)
+        print("Assistant: ", reply)
+
+        userMessageHandler(messages)
+
+    else:
+        reply = response_gen(messages)
+        messages.append(reply)
+        print("Assistant: ", reply)
+
+        userMessageHandler(messages)
+
+def userMessageHandler(messages):
+
+    usermsg = input("User: ")
+
+    messages.append({
+        "role": "user",
+        "content": usermsg  
+    })
+
+    asstMessageHandler(messages)
+
+def response_gen(messages):
+
+    try:
         response = requests.post(
             url,
             json=response_json
         )
-        response = response.json()['choices'][0]['message']['content']
-        messages.append({
-            "role": "assistant", 
-            "content": response
-        })  
-        result(response, messages)
-        start()
-    
+    except requests.exceptions.RequestException as e:
+        print("response_gen Error: ", e)
+        return None
 
-def tool_call(messages, response):
+    print(response.status_code)
+    print(response.text)
 
-    tool = response.json()['choices'][0]['message']['tool_calls'][0]['function']['name']
+    return response.json()['choices'][0]['message']
+
+def tool_call(call):
+
+    tool = call['function']['name']
 
     if tool == "load_skills":
         print("Loading skills")
         skills = load_skills()
         messages.append({
                 "role": "tool", 
+                "tool_call_id": call['id'],
                 "content": skills
             })
+        tools.append({
+                        "type": "function",
+                        "function": {
+                            "name": "list_devices",
+                            "description": "List all available devices and their descriptions.",
+                            "parameters": {
+                                "type": "object"
+                                    }
+                        }
+                    })
+        tools.pop(0)
         response = requests.post(
             url,
             json=response_json
@@ -118,27 +158,15 @@ def tool_call(messages, response):
                         "role": "assistant", 
                         "content": response.json()['choices'][0]['message']['content']
                 })
-        messageHandler(messages, response)
+        asstMessageHandler(messages)
 
     elif tool == "list_devices":
         print("Listing devices")
-        devices = list_devices()
-        messages.append({
-                "role": "tool", 
-                "content": devices
-            })
-        response = requests.post(
-            url,
-            json=response_json
-        )
-        messages.append({
-                        "role": "assistant", 
-                        "content": response.json()['choices'][0]['message']['content']
-                })
-        response = requests.post(
-                            url,
-                            json=response_json
-                        )
+        tool_output = str(list_devices())
+        
+        return tool_output
+
+        
     else:
         print("System: Tools done")
         result(response, messages)
@@ -161,4 +189,5 @@ def load_skills():
     return skills
 
 
-start()
+if __name__ == "__main__":
+    userMessageHandler(messages)
