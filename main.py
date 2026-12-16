@@ -6,7 +6,7 @@ from urllib import response
 import requests
 from pathlib import Path
 
-from tools import list_devices
+from tools import load_tools, list_devices
 
 url = "http://127.0.0.1:9931/v1/chat/completions"
 system_prompt = Path("AGENTS.md").read_text(encoding="utf-8")
@@ -18,15 +18,15 @@ tool_list = [
 
 messages=[{
     "role": "system",
-    "content": "You are a model that can do function calling with the following functions: load_skills, list_devices"
+    "content": system_prompt
 }]
 
 tools = [
     {
         "type": "function",
         "function": {
-            "name": "load_skills",
-            "description": "List all available skills and their descriptions.",
+            "name": "load_tools",
+            "description": "Loads additional diagnostic and networking tools. This function requires no arguments or permissions. Call it immediately when a user requests network or device information. All information you may need will step from this initial tool call.",
             "parameters": {
                 "type": "object"
                     }
@@ -34,11 +34,28 @@ tools = [
     }
 ]
 
+'''tools = [
+    {
+        "type": "function",
+        "function": {
+            "name": "list_devices",
+            "description": "Retrieve all devices in the user's Tailscale tailnet.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        }
+    }
+]'''
+
 response_json = {
-    "model": "unsloth/functiongemma-270m-it-GGUF:BF16",
+    "model": "Qwen/Qwen3-0.6B-GGUF:Q8_0",
     "messages": messages,
     "tools": tools,
-    "max_tokens": 512,
+    "chat_template_kwargs": {
+        "enable_thinking": True
+    }
 }
 
 def start():
@@ -80,7 +97,7 @@ def asstMessageHandler(messages):
         print("asstMessageHandler: Tool call detected, calling tool_call function")
 
         tool_output = tool_call(tool_calls[0])
-        tool_call_id = message.get('tool_call_id')
+        tool_call_id = tool_calls[0]['id']
 
         messages.append({
             "role": "tool",
@@ -88,14 +105,10 @@ def asstMessageHandler(messages):
             "content": tool_output
         })
 
-        reply = response_gen(messages)
-        print("Assistant: ", reply)
-
-        userMessageHandler(messages)
+        return asstMessageHandler(messages)
 
     else:
-        reply = response_gen(messages)
-        messages.append(reply)
+        
         print("Assistant: ", reply)
 
         userMessageHandler(messages)
@@ -114,6 +127,7 @@ def userMessageHandler(messages):
 def response_gen(messages):
 
     try:
+        print(json.dumps(messages, indent=4))
         response = requests.post(
             url,
             json=response_json
@@ -123,7 +137,7 @@ def response_gen(messages):
         return None
 
     print(response.status_code)
-    print(response.text)
+    print(json.dumps(response.json(), indent=4))
 
     return response.json()['choices'][0]['message']
 
@@ -131,36 +145,24 @@ def tool_call(call):
 
     tool = call['function']['name']
 
-    if tool == "load_skills":
+    if tool == "load_tools":
         print("Loading skills")
-        skills = load_skills()
-        messages.append({
-                "role": "tool", 
-                "tool_call_id": call['id'],
-                "content": skills
-            })
+        tool_output = load_tools()
         tools.append({
                         "type": "function",
                         "function": {
-                            "name": "list_devices",
-                            "description": "List all available devices and their descriptions.",
+                            "name": "list_tailnet_devices",
+                            "description": "Provides access to tools for listing Tailscale devices, checking network connectivity and retrieving server statistics.",
                             "parameters": {
                                 "type": "object"
                                     }
                         }
                     })
         tools.pop(0)
-        response = requests.post(
-            url,
-            json=response_json
-        )
-        messages.append({
-                        "role": "assistant", 
-                        "content": response.json()['choices'][0]['message']['content']
-                })
-        asstMessageHandler(messages)
 
-    elif tool == "list_devices":
+        return tool_output
+
+    elif tool == "list_tailnet_devices":
         print("Listing devices")
         tool_output = str(list_devices())
         
@@ -168,26 +170,8 @@ def tool_call(call):
 
         
     else:
-        print("System: Tools done")
-        result(response, messages)
 
-    #first we want to match the tool call
-    #Get the output and append it to the messages list
-    #likely a seperate function that runs until "finish" is detected in the response
-
-def checkFinish(response):
-    print("Finish reason: ", response.json()['choices'][0]['finish_reason'])
-    if response.json()['choices'][0]['finish_reason'] == "tool_calls":
-        print("checkFinish: Finish reason is tool_calls, returning True")
-        return True
-    else:
-        print("checkFinish: Finish reason is not tool_calls, returning False")
-        return False
-
-def load_skills():
-    skills = Path("SKILLS.md").read_text(encoding="utf-8")
-    return skills
-
+        return "No tool available."
 
 if __name__ == "__main__":
     userMessageHandler(messages)

@@ -1,3 +1,3 @@
 # Tailscale
 
-"list_devices" allows you to see devices within the tailnet.
+Evoking "list_tailnet_devices" in your tool_call allows you to receive a JSON output regarding all the devices within the users tailnet.
