@@ -1,14 +1,14 @@
-import requests
-import os   
-import json
-
-from dotenv import load_dotenv, find_dotenv
+import os
 from pathlib import Path
+
+import requests
+from dotenv import  load_dotenv
 
 load_dotenv(Path(".env"))
 
-url = "https://api.tailscale.com/api/v2/tailnet/tail20e067.ts.net/"
-key = os.getenv("tskey")
+tailnet = os.getenv("TAILSCALE_TAILNET")
+url = f"https://api.tailscale.com/api/v2/tailnet/{tailnet}/"
+key = os.getenv("TAILSCALE_API_KEY")
 
 headers = {
   "Authorization": "Bearer " + str(key)

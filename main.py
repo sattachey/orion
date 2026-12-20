@@ -1,21 +1,19 @@
-import http
 import json
-from email.mime import message
 from pathlib import Path
-from unittest.mock import call
-from urllib import response
 
 import requests
 
 from tools import list_devices, load_tools
 
-url = "http://127.0.0.1:9931/v1/chat/completions"
-system_prompt = Path("AGENTS.md").read_text(encoding="utf-8")
+import os
+from dotenv import load_dotenv
 
-tool_list = [
-    "load_skills",
-    "list_devices"
-]
+load_dotenv()
+
+url = os.getenv("LLM_API_URL")
+model = os.getenv("LLM_MODEL")
+
+system_prompt = Path("AGENTS.md").read_text(encoding="utf-8")
 
 messages=[{
     "role": "system",
@@ -35,23 +33,8 @@ tools = [
     }
 ]
 
-'''tools = [
-    {
-        "type": "function",
-        "function": {
-            "name": "list_devices",
-            "description": "Retrieve all devices in the user's Tailscale tailnet.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": []
-            }
-        }
-    }
-]'''
-
 response_json = {
-    "model": "Qwen/Qwen3-0.6B-GGUF:Q8_0",
+    "model": model,
     "messages": messages,
     "tools": tools,
     "chat_template_kwargs": {
