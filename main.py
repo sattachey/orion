@@ -1,12 +1,13 @@
-from email.mime import message
-import json
 import http
+import json
+from email.mime import message
+from pathlib import Path
 from unittest.mock import call
 from urllib import response
-import requests
-from pathlib import Path
 
-from tools import load_tools, list_devices
+import requests
+
+from tools import list_devices, load_tools
 
 url = "http://127.0.0.1:9931/v1/chat/completions"
 system_prompt = Path("AGENTS.md").read_text(encoding="utf-8")
@@ -58,29 +59,15 @@ response_json = {
     }
 }
 
-def start():
-    content = input("User: ")
-    
-    messages.append({
-        "role": "user",
-        "content": content
-    })
-    response = requests.post(
-        url,
-        json=response_json
-    )
-
-    asstMessageHandler(messages)
-
 def asstMessageHandler(messages):
 
     '''
-    The messageHandler should be responsible for rerouting every message to the correct function. 
-    It should check if the finish reason is tool_calls, and if so, it should call the tool_call function. 
+    The messageHandler should be responsible for rerouting every message to the correct function.
+    It should check if the finish reason is tool_calls, and if so, it should call the tool_call function.
     If not, it should append the response to the messages list and call the result function.
 
     Primarily we take any assistant message and check for a tool call.
-    
+
     '''
 
     # First I want to break down the response into a message object
@@ -108,7 +95,7 @@ def asstMessageHandler(messages):
         return asstMessageHandler(messages)
 
     else:
-        
+
         print("Assistant: ", reply)
 
         userMessageHandler(messages)
@@ -119,7 +106,7 @@ def userMessageHandler(messages):
 
     messages.append({
         "role": "user",
-        "content": usermsg  
+        "content": usermsg
     })
 
     asstMessageHandler(messages)
@@ -165,10 +152,10 @@ def tool_call(call):
     elif tool == "list_tailnet_devices":
         print("Listing devices")
         tool_output = str(list_devices())
-        
+
         return tool_output
 
-        
+
     else:
 
         return "No tool available."
